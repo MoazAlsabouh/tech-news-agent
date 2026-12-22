@@ -15,9 +15,79 @@ FEEDS = [
     ("Dev-React", "https://dev.to/feed/tag/react", 2),
     ("Dev-Python", "https://dev.to/feed/tag/python", 2),
     ("Dev-AI", "https://dev.to/feed/tag/ai", 2),
-    ("Cloudflare", "https://blog.cloudflare.com/rss/", 2),
-    ("Supabase", "https://supabase.com/rss.xml", 2),
+    ("Cloudflare", "https://blog.cloudflare.com/rss/", 1),
+    ("Supabase", "https://supabase.com/rss.xml", 1),
+    ("GitHub", "https://github.blog/feed/", 1),
+    ("Web.dev", "https://web.dev/feed.xml", 1),
+    ("Vercel", "https://vercel.com/atom", 1),
+    ("Postgres", "https://planet.postgresql.org/rss20.xml", 1),
+    ("SimonWillison", "https://simonwillison.net/atom/everything/", 1),
 ]
+
+TECH_KEYWORDS = (
+    "react",
+    "next",
+    "javascript",
+    "typescript",
+    "node",
+    "python",
+    "flask",
+    "postgres",
+    "postgresql",
+    "sql",
+    "database",
+    "supabase",
+    "firebase",
+    "cloudflare",
+    "vercel",
+    "render",
+    "docker",
+    "kubernetes",
+    "linux",
+    "api",
+    "webhook",
+    "auth",
+    "security",
+    "vulnerability",
+    "cve",
+    "llm",
+    "ai",
+    "agent",
+    "rag",
+    "embeddings",
+    "compiler",
+    "browser",
+    "web",
+    "css",
+    "html",
+    "frontend",
+    "backend",
+    "fullstack",
+)
+
+BLOCK_KEYWORDS = (
+    "endometriosis",
+    "cancer",
+    "oncology",
+    "memecoin",
+    "airdrop",
+    "giveaway",
+    "sponsored",
+    "hiring",
+    "job board",
+    "horoscope",
+    "wedding",
+)
+
+SPECIALIZED_SOURCES = {
+    "Cloudflare",
+    "Supabase",
+    "Vercel",
+    "GitHub",
+    "Web.dev",
+    "Postgres",
+    "SimonWillison",
+}
 
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
@@ -34,6 +104,15 @@ def first_element(parent, names):
         if el is not None:
             return el
     return None
+
+
+def is_relevant_item(source: str, title: str, summary: str) -> bool:
+    haystack = f"{title} {summary}".lower()
+    if any(bad in haystack for bad in BLOCK_KEYWORDS):
+        return False
+    if source.startswith("Dev-") or source in SPECIALIZED_SOURCES:
+        return True
+    return any(kw in haystack for kw in TECH_KEYWORDS)
 
 
 def fetch_xml_with_retry(url: str, retries: int = 3, timeout: int = 25) -> bytes:
@@ -88,18 +167,23 @@ def fetch_items(max_total: int = 12):
                 if link_el is not None:
                     link = (link_el.text or link_el.attrib.get("href") or "").strip()
 
-                if title and link and link not in seen_links:
-                    seen_links.add(link)
-                    queue.append(
-                        {
-                            "source": source,
-                            "title": title,
-                            "summary": summary_raw,
-                            "link": link,
-                        }
-                    )
-                    if len(queue) >= quota:
-                        break
+                if not (title and link and link not in seen_links):
+                    continue
+
+                if not is_relevant_item(source, title, summary_raw):
+                    continue
+
+                seen_links.add(link)
+                queue.append(
+                    {
+                        "source": source,
+                        "title": title,
+                        "summary": summary_raw,
+                        "link": link,
+                    }
+                )
+                if len(queue) >= quota:
+                    break
         except Exception as e:
             print(f"[ERROR] {source} failed: {e}")
 
