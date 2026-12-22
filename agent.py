@@ -8,6 +8,9 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+SEEN_FILE = "seen_urls.json"
+MAX_SEEN_URLS = 300
+
 FEEDS = [
     ("HN", "https://hnrss.org/frontpage", 1),
     ("Dev-Web", "https://dev.to/feed/tag/webdev", 2),
@@ -92,6 +95,28 @@ SPECIALIZED_SOURCES = {
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
 
+def load_seen_urls():
+    if not os.path.exists(SEEN_FILE):
+        return []
+    try:
+        with open(SEEN_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception as e:
+        print(f"[WARN] Could not load {SEEN_FILE}: {e}")
+        return []
+
+
+def save_seen_urls(urls_list):
+    trimmed = urls_list[-MAX_SEEN_URLS:]
+    try:
+        with open(SEEN_FILE, "w", encoding="utf-8") as f:
+            json.dump(trimmed, f, ensure_ascii=False, indent=2)
+        print(f"[INFO] Saved {len(trimmed)} seen URLs to {SEEN_FILE}")
+    except Exception as e:
+        print(f"[WARN] Could not save {SEEN_FILE}: {e}")
+
+
 def clean_html(text: str) -> str:
     text = html.unescape(text or "")
     text = re.sub(r"<[^>]+>", "", text)
@@ -135,9 +160,9 @@ def fetch_xml_with_retry(url: str, retries: int = 3, timeout: int = 25) -> bytes
     raise last_err
 
 
-def fetch_items(max_total: int = 12):
+def fetch_items(seen_links_set, max_total: int = 13):
     per_source_queues = []
-    seen_links = set()
+    local_seen = set(seen_links_set)
 
     for source, url, quota in FEEDS:
         queue = []
@@ -167,13 +192,13 @@ def fetch_items(max_total: int = 12):
                 if link_el is not None:
                     link = (link_el.text or link_el.attrib.get("href") or "").strip()
 
-                if not (title and link and link not in seen_links):
+                if not (title and link and link not in local_seen):
                     continue
 
                 if not is_relevant_item(source, title, summary_raw):
                     continue
 
-                seen_links.add(link)
+                local_seen.add(link)
                 queue.append(
                     {
                         "source": source,
@@ -190,7 +215,7 @@ def fetch_items(max_total: int = 12):
         if queue:
             per_source_queues.append(queue)
 
-    # توزيع بنظام الجولات (Round-Robin) لضمان حضور كل المصادر
+    # توزيع بنظام الجولات (Round-Robin) لضمان حضور كل المصادر الـ 13
     items = []
     round_idx = 0
     while len(items) < max_total:
@@ -383,10 +408,14 @@ def main():
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-    items = fetch_items(max_total=12)
-    print(f"[INFO] Total items collected: {len(items)}")
+    seen_list = load_seen_urls()
+    seen_set = set(seen_list)
+    print(f"[INFO] Loaded {len(seen_list)} previously seen URLs")
+
+    items = fetch_items(seen_set, max_total=13)
+    print(f"[INFO] Total new items collected: {len(items)}")
     if not items:
-        print("[WARN] No items collected; skipping Telegram send.")
+        print("[INFO] No new items today; skipping Telegram send.")
         return
 
     ai_map = summarize_with_gemini(items, gemini_key) if gemini_key else None
@@ -404,6 +433,11 @@ def main():
         lines.append("")
 
     send_telegram(token, chat_id, "\n".join(lines).strip())
+
+    # لا نحفظ الروابط إلا بعد نجاح الإرسال لتليجرام
+    new_links = [it["link"] for it in items]
+    seen_list.extend(new_links)
+    save_seen_urls(seen_list)
 
 
 if __name__ == "__main__":
