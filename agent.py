@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 SEEN_FILE = "seen_urls.json"
 MAX_SEEN_URLS = 1200
-MIN_SCORE_THRESHOLD = 7  # نرسل فقط العناصر التي درجتها > 7
+MIN_SCORE_THRESHOLD = 6  # نرسل فقط العناصر التي درجتها > 6
 
 VALID_TAGS = ("BACKEND", "SECURITY", "AI INFRA", "ARCHITECTURE")
 
@@ -28,11 +28,10 @@ FEEDS = [
     ("Vercel", "https://vercel.com/atom", 1),
     ("Postgres", "https://planet.postgresql.org/rss20.xml", 1),
     ("SimonWillison", "https://simonwillison.net/atom/everything/", 1),
-    # مصادر إضافية للأمن، البنية التحتية، قواعد البيانات، والذكاء الاصطناعي
-    ("PortSwigger", "https://portswigger.net/daily-swig/feed", 1),
+    # ("PortSwigger", "https://portswigger.net/daily-swig/feed", 1),  # XML غير صالح حالياً
     ("TrailOfBits", "https://blog.trailofbits.com/feed/", 1),
-    ("OWASP", "https://owasp.org/feed.xml", 1),
-    ("SQLite", "https://sqlite.org/forum/forummain.rss", 1),
+    # ("OWASP", "https://owasp.org/feed.xml", 1),                      # 404
+    # ("SQLite", "https://sqlite.org/forum/forummain.rss", 1),         # 404
     ("DuckDB", "https://duckdb.org/feed.xml", 1),
     ("HuggingFace", "https://huggingface.co/blog/feed.xml", 1),
     ("Kubernetes", "https://kubernetes.io/feed.xml", 1),
