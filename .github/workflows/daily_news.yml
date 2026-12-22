@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   send-news:
@@ -20,19 +20,17 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Restore seen URLs cache
+        uses: actions/cache@v4
+        with:
+          path: seen_urls.json
+          key: seen-urls-${{ github.run_id }}
+          restore-keys: |
+            seen-urls-
+
       - name: Run agent
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python agent.py
-
-      - name: Commit seen URLs
-        run: |
-          if [ -f seen_urls.json ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add seen_urls.json
-            git diff --cached --quiet || git commit -m "Update seen URLs [skip ci]"
-            git push
-          fi
