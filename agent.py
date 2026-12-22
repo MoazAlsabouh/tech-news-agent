@@ -1,7 +1,7 @@
 import os
 import re
-import urllib.request
 import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 
 FEEDS = [
@@ -18,30 +18,34 @@ def clean_html(text: str) -> str:
 def fetch_items(limit_per_feed: int = 3):
     items = []
     for source, url in FEEDS:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            xml_data = resp.read()
-        root = ET.fromstring(xml_data)
-        entries = root.findall(".//item") or root.findall(
-            ".//{http://www.w3.org/2005/Atom}entry"
-        )
-        for entry in entries[:limit_per_feed]:
-            title_el = entry.find("title") or entry.find(
-                "{http://www.w3.org/2005/Atom}title"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                xml_data = resp.read()
+            root = ET.fromstring(xml_data)
+            entries = root.findall(".//item") or root.findall(
+                ".//{http://www.w3.org/2005/Atom}entry"
             )
-            title = clean_html(title_el.text if title_el is not None else "")
+            print(f"[INFO] {source}: found {len(entries)} entries")
+            for entry in entries[:limit_per_feed]:
+                title_el = entry.find("title") or entry.find(
+                    "{http://www.w3.org/2005/Atom}title"
+                )
+                title = clean_html(title_el.text if title_el is not None else "")
 
-            link = ""
-            link_el = entry.find("link")
-            if link_el is not None:
-                link = (link_el.text or link_el.attrib.get("href") or "").strip()
-            if not link:
-                atom_link = entry.find("{http://www.w3.org/2005/Atom}link")
-                if atom_link is not None:
-                    link = (atom_link.attrib.get("href") or "").strip()
+                link = ""
+                link_el = entry.find("link")
+                if link_el is not None:
+                    link = (link_el.text or link_el.attrib.get("href") or "").strip()
+                if not link:
+                    atom_link = entry.find("{http://www.w3.org/2005/Atom}link")
+                    if atom_link is not None:
+                        link = (atom_link.attrib.get("href") or "").strip()
 
-            if title and link:
-                items.append((source, title, link))
+                if title and link:
+                    items.append((source, title, link))
+        except Exception as e:
+            print(f"[ERROR] {source} failed: {e}")
     return items
 
 
@@ -56,15 +60,19 @@ def send_telegram(token: str, chat_id: str, message: str):
     ).encode("utf-8")
     req = urllib.request.Request(api_url, data=payload)
     with urllib.request.urlopen(req, timeout=15) as resp:
-        resp.read()
+        body = resp.read().decode("utf-8", errors="replace")
+        print(f"[INFO] Telegram response: {body}")
 
 
 def main():
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
-    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    print(f"[INFO] Token set: {bool(token)}, Chat ID: {chat_id}")
 
     items = fetch_items(limit_per_feed=3)
+    print(f"[INFO] Total items collected: {len(items)}")
     if not items:
+        print("[WARN] No items collected; skipping Telegram send.")
         return
 
     lines = ["📰 تحديثات تقنية مختارة:", ""]
