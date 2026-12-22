@@ -9,14 +9,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 FEEDS = [
-    ("HN", "https://hnrss.org/frontpage"),
-    ("Dev-Web", "https://dev.to/feed/tag/webdev"),
-    ("Dev-JS", "https://dev.to/feed/tag/javascript"),
-    ("Dev-React", "https://dev.to/feed/tag/react"),
-    ("Dev-Python", "https://dev.to/feed/tag/python"),
-    ("Dev-AI", "https://dev.to/feed/tag/ai"),
-    ("Cloudflare", "https://blog.cloudflare.com/rss/"),
-    ("Supabase", "https://supabase.com/rss.xml"),
+    ("HN", "https://hnrss.org/frontpage", 1),
+    ("Dev-Web", "https://dev.to/feed/tag/webdev", 2),
+    ("Dev-JS", "https://dev.to/feed/tag/javascript", 2),
+    ("Dev-React", "https://dev.to/feed/tag/react", 2),
+    ("Dev-Python", "https://dev.to/feed/tag/python", 2),
+    ("Dev-AI", "https://dev.to/feed/tag/ai", 2),
+    ("Cloudflare", "https://blog.cloudflare.com/rss/", 2),
+    ("Supabase", "https://supabase.com/rss.xml", 2),
 ]
 
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
@@ -56,13 +56,12 @@ def fetch_xml_with_retry(url: str, retries: int = 3, timeout: int = 25) -> bytes
     raise last_err
 
 
-def fetch_items(limit_per_feed: int = 2, max_total: int = 12):
-    items = []
+def fetch_items(max_total: int = 12):
+    per_source_queues = []
     seen_links = set()
 
-    for source, url in FEEDS:
-        if len(items) >= max_total:
-            break
+    for source, url, quota in FEEDS:
+        queue = []
         try:
             xml_data = fetch_xml_with_retry(url)
             root = ET.fromstring(xml_data)
@@ -72,7 +71,6 @@ def fetch_items(limit_per_feed: int = 2, max_total: int = 12):
                 entries = root.findall(f".//{ATOM_NS}entry")
 
             print(f"[INFO] {source}: found {len(entries)} entries")
-            added = 0
             for entry in entries:
                 title_el = first_element(entry, ["title", f"{ATOM_NS}title"])
                 title = clean_html(title_el.text if title_el is not None else "")
@@ -92,7 +90,7 @@ def fetch_items(limit_per_feed: int = 2, max_total: int = 12):
 
                 if title and link and link not in seen_links:
                     seen_links.add(link)
-                    items.append(
+                    queue.append(
                         {
                             "source": source,
                             "title": title,
@@ -100,11 +98,28 @@ def fetch_items(limit_per_feed: int = 2, max_total: int = 12):
                             "link": link,
                         }
                     )
-                    added += 1
-                    if added >= limit_per_feed or len(items) >= max_total:
+                    if len(queue) >= quota:
                         break
         except Exception as e:
             print(f"[ERROR] {source} failed: {e}")
+
+        if queue:
+            per_source_queues.append(queue)
+
+    # توزيع بنظام الجولات (Round-Robin) لضمان حضور كل المصادر
+    items = []
+    round_idx = 0
+    while len(items) < max_total:
+        added_in_round = False
+        for queue in per_source_queues:
+            if round_idx < len(queue):
+                items.append(queue[round_idx])
+                added_in_round = True
+                if len(items) >= max_total:
+                    break
+        if not added_in_round:
+            break
+        round_idx += 1
 
     return items
 
@@ -284,7 +299,7 @@ def main():
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-    items = fetch_items(limit_per_feed=2, max_total=10)
+    items = fetch_items(max_total=12)
     print(f"[INFO] Total items collected: {len(items)}")
     if not items:
         print("[WARN] No items collected; skipping Telegram send.")
