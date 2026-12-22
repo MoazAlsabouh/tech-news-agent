@@ -109,6 +109,31 @@ def fetch_items(limit_per_feed: int = 2, max_total: int = 12):
     return items
 
 
+def list_generate_models(api_key: str):
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models"
+        f"?key={urllib.parse.quote(api_key)}"
+    )
+    req = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    names = []
+    for m in data.get("models", []):
+        methods = m.get("supportedGenerationMethods", [])
+        if "generateContent" not in methods:
+            continue
+        raw_name = m.get("name", "")
+        short_name = raw_name.replace("models/", "", 1)
+        lower = short_name.lower()
+        if any(k in lower for k in ("embedding", "imagen", "veo", "decision", "aqa")):
+            continue
+        names.append(short_name)
+
+    names.sort(key=lambda n: (0 if "flash" in n.lower() else 1, n))
+    return names
+
+
 def summarize_with_gemini(items, api_key: str):
     if not api_key:
         return None
@@ -134,41 +159,81 @@ def summarize_with_gemini(items, api_key: str):
         + json.dumps(compact_items, ensure_ascii=False)
     )
 
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        f"?key={urllib.parse.quote(api_key)}"
-    )
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
+    candidates = []
+    if env_model:
+        candidates.append(env_model)
+    for fallback in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
+        if fallback not in candidates:
+            candidates.append(fallback)
+
+    try:
+        discovered = list_generate_models(api_key)
+        print(f"[INFO] Available Gemini models: {discovered[:6]}")
+        for m in discovered:
+            if m not in candidates:
+                candidates.append(m)
+    except Exception as e:
+        print(f"[WARN] Could not list Gemini models: {e}")
+
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
     }
 
-    try:
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
+    for model in candidates:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            f"?key={urllib.parse.quote(api_key)}"
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=35) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
 
-        text = (
-            data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        )
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL)
-        parsed = json.loads(text)
-        return {row["id"]: row for row in parsed if isinstance(row, dict) and "id" in row}
-    except Exception as e:
-        print(f"[WARN] Gemini summarization failed, falling back to raw titles: {e}")
-        return None
+            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL)
+            parsed = json.loads(text)
+            print(f"[INFO] Summarized using Gemini model: {model}")
+            return {
+                row["id"]: row
+                for row in parsed
+                if isinstance(row, dict) and "id" in row
+            }
+        except urllib.error.HTTPError as e:
+            print(f"[WARN] Model {model} failed: HTTP {e.code}")
+            if e.code != 404:
+                break
+        except Exception as e:
+            print(f"[WARN] Model {model} failed: {e}")
+
+    print("[WARN] Gemini summarization failed, falling back to raw titles.")
+    return None
 
 
 def send_telegram(token: str, chat_id: str, message: str):
     api_url = f"https://api.telegram.org/bot{token}/sendMessage"
-    # تقسيم الرسالة إذا تجاوزت حد تليجرام (4096 حرف)
-    chunks = [message[i : i + 3900] for i in range(0, len(message), 3900)]
+    blocks = message.split("\n\n")
+    chunks = []
+    current = ""
+
+    for block in blocks:
+        candidate = f"{current}\n\n{block}".strip() if current else block
+        if len(candidate) <= 3900:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            current = block
+
+    if current:
+        chunks.append(current)
+
     for chunk in chunks:
         payload = urllib.parse.urlencode(
             {
