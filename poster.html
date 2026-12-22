@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkedIn Poster Studio — Moaz Alsabouh</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #0f172a;
+      --border: rgba(148, 163, 184, 0.2);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans Arabic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      min-height: 100vh;
+    }
+    .controls {
+      padding: 24px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .controls h2 { margin: 0 0 4px; font-size: 18px; }
+    label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+    input, textarea, select {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 14px;
+    }
+    textarea { min-height: 100px; resize: vertical; }
+    button {
+      background: var(--accent);
+      color: #061322;
+      border: 0;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      overflow: auto;
+    }
+    .poster-wrap {
+      width: 432px;
+      height: 540px;
+      position: relative;
+    }
+    .poster {
+      width: 1080px;
+      height: 1350px;
+      transform: scale(0.4);
+      transform-origin: top right;
+      background: radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.16), transparent 45%), #090d16;
+      padding: 84px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 2px solid rgba(148, 163, 184, 0.14);
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      padding-bottom: 32px;
+    }
+    .tag {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 12px 28px;
+      border-radius: 999px;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .source { color: var(--muted); font-size: 28px; }
+    .body {
+      display: flex;
+      flex-direction: column;
+      gap: 36px;
+      margin: auto 0;
+    }
+    .headline {
+      font-size: 74px;
+      line-height: 1.25;
+      font-weight: 700;
+      margin: 0;
+      max-height: 370px;
+      overflow: hidden;
+    }
+    .sub {
+      font-size: 36px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      margin: 0;
+      border-right: 6px solid var(--accent);
+      padding-right: 28px;
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      padding-top: 34px;
+    }
+    .author { font-size: 36px; font-weight: 700; }
+    .handle { font-size: 28px; color: var(--accent); margin-top: 6px; }
+    .mark { font-size: 28px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <aside class="controls">
+    <h2>استوديو البوستر الموحد</h2>
+    <label>التصنيف
+      <select id="tagInput">
+        <option value="BACKEND">BACKEND</option>
+        <option value="SECURITY">SECURITY</option>
+        <option value="AI INFRA">AI INFRA</option>
+        <option value="ARCHITECTURE">ARCHITECTURE</option>
+      </select>
+    </label>
+    <label>المصدر المختصر
+      <input id="sourceInput" value="supabase.com" />
+    </label>
+    <label>العنوان الرئيسي (سطران كحد أقصى)
+      <textarea id="headlineInput">MCP في Supabase يدعم الصلاحيات المدارة داخل ChatGPT</textarea>
+    </label>
+    <label>سطر إسناد هندسي
+      <input id="subInput" value="عزل البيانات عبر OAuth وRLS دون مفاتيح بصلاحيات كاملة." />
+    </label>
+    <button id="downloadBtn" type="button">تحميل PNG (1080×1350)</button>
+  </aside>
+
+  <main class="stage">
+    <div class="poster-wrap">
+      <div id="poster" class="poster">
+        <div class="top-bar">
+          <span id="tagView" class="tag">BACKEND</span>
+          <span id="sourceView" class="source">supabase.com</span>
+        </div>
+        <div class="body">
+          <h1 id="headlineView" class="headline">MCP في Supabase يدعم الصلاحيات المدارة داخل ChatGPT</h1>
+          <p id="subView" class="sub">عزل البيانات عبر OAuth وRLS دون مفاتيح بصلاحيات كاملة.</p>
+        </div>
+        <div class="footer">
+          <div>
+            <div class="author">Moaz Alsabouh</div>
+            <div class="handle">moazns.sy</div>
+          </div>
+          <div class="mark">FULL-STACK NOTES</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
+  <script>
+    const map = [
+      ["tagInput", "tagView", "textContent"],
+      ["sourceInput", "sourceView", "textContent"],
+      ["headlineInput", "headlineView", "textContent"],
+      ["subInput", "subView", "textContent"],
+    ];
+    for (const [inp, out, prop] of map) {
+      const elIn = document.getElementById(inp);
+      const elOut = document.getElementById(out);
+      const sync = () => { elOut[prop] = elIn.value; };
+      elIn.addEventListener("input", sync);
+      sync();
+    }
+    document.getElementById("downloadBtn").addEventListener("click", async () => {
+      const poster = document.getElementById("poster");
+      const prevTransform = poster.style.transform;
+      poster.style.transform = "scale(1)";
+      try {
+        const dataUrl = await htmlToImage.toPng(poster, { width: 1080, height: 1350, pixelRatio: 1 });
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = "linkedin-poster.png";
+        a.click();
+      } finally {
+        poster.style.transform = prevTransform;
+      }
+    });
+  </script>
+</body>
+</html>
