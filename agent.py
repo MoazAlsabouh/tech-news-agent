@@ -9,7 +9,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 SEEN_FILE = "seen_urls.json"
-MAX_SEEN_URLS = 300
+MAX_SEEN_URLS = 1200
+MIN_SCORE_THRESHOLD = 7  # نرسل فقط العناصر التي درجتها > 7
+
+VALID_TAGS = ("BACKEND", "SECURITY", "AI INFRA", "ARCHITECTURE")
 
 FEEDS = [
     ("HN", "https://hnrss.org/frontpage", 1),
@@ -25,6 +28,14 @@ FEEDS = [
     ("Vercel", "https://vercel.com/atom", 1),
     ("Postgres", "https://planet.postgresql.org/rss20.xml", 1),
     ("SimonWillison", "https://simonwillison.net/atom/everything/", 1),
+    # مصادر إضافية للأمن، البنية التحتية، قواعد البيانات، والذكاء الاصطناعي
+    ("PortSwigger", "https://portswigger.net/daily-swig/feed", 1),
+    ("TrailOfBits", "https://blog.trailofbits.com/feed/", 1),
+    ("OWASP", "https://owasp.org/feed.xml", 1),
+    ("SQLite", "https://sqlite.org/forum/forummain.rss", 1),
+    ("DuckDB", "https://duckdb.org/feed.xml", 1),
+    ("HuggingFace", "https://huggingface.co/blog/feed.xml", 1),
+    ("Kubernetes", "https://kubernetes.io/feed.xml", 1),
 ]
 
 TECH_KEYWORDS = (
@@ -78,6 +89,10 @@ BLOCK_KEYWORDS = (
     "sponsored",
     "hiring",
     "job board",
+    "job",
+    "merch",
+    "webinar",
+    "podcast",
     "horoscope",
     "wedding",
 )
@@ -90,6 +105,13 @@ SPECIALIZED_SOURCES = {
     "Web.dev",
     "Postgres",
     "SimonWillison",
+    "PortSwigger",
+    "TrailOfBits",
+    "OWASP",
+    "SQLite",
+    "DuckDB",
+    "HuggingFace",
+    "Kubernetes",
 }
 
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
@@ -140,7 +162,24 @@ def is_relevant_item(source: str, title: str, summary: str) -> bool:
     return any(kw in haystack for kw in TECH_KEYWORDS)
 
 
-def fetch_xml_with_retry(url: str, retries: int = 3, timeout: int = 25) -> bytes:
+def normalize_tag(raw_tag: str, source: str = "", title: str = "") -> str:
+    cleaned = re.sub(r"\s+", " ", (raw_tag or "").strip().upper())
+    if cleaned == "ARCH":
+        return "ARCHITECTURE"
+    if cleaned in VALID_TAGS:
+        return cleaned
+
+    hay = f"{source} {title}".lower()
+    if any(k in hay for k in ("security", "cve", "auth", "waf", "zero trust", "vulnerability", "portswigger", "trailofbits", "owasp")):
+        return "SECURITY"
+    if any(k in hay for k in ("llm", "ai", "agent", "rag", "embeddings", "simonwillison", "huggingface")):
+        return "AI INFRA"
+    if any(k in hay for k in ("architecture", "compiler", "distributed", "system design", "kubernetes")):
+        return "ARCHITECTURE"
+    return "BACKEND"
+
+
+def fetch_xml_with_retry(url: str, retries: int = 2, timeout: int = 20) -> bytes:
     last_err = None
     for attempt in range(1, retries + 1):
         try:
@@ -160,7 +199,7 @@ def fetch_xml_with_retry(url: str, retries: int = 3, timeout: int = 25) -> bytes
     raise last_err
 
 
-def fetch_items(seen_links_set, max_total: int = 13):
+def fetch_items(seen_links_set, max_total: int = 18):
     per_source_queues = []
     local_seen = set(seen_links_set)
 
@@ -215,7 +254,7 @@ def fetch_items(seen_links_set, max_total: int = 13):
         if queue:
             per_source_queues.append(queue)
 
-    # توزيع بنظام الجولات (Round-Robin) لضمان حضور كل المصادر الـ 13
+    # توزيع بنظام الجولات (Round-Robin) لضمان حضور المصادر المختلفة
     items = []
     round_idx = 0
     while len(items) < max_total:
@@ -301,6 +340,8 @@ def summarize_with_gemini(items, api_key: str):
         '- "id": نفس الرقم\n'
         '- "title_ar": عنوان عربي دقيق ومختصر\n'
         '- "summary_ar": تلخيص عربي واضح في سطر واحد (أهمية الخبر للمطور)\n'
+        '- "score": رقم من 1 إلى 10 يعبّر عن الأهمية العملية لـ Full-Stack / Security / AI Infra\n'
+        '- "tag": واحد فقط من ("BACKEND", "SECURITY", "AI INFRA", "ARCHITECTURE")\n'
         "بدون أي نص إضافي أو Markdown fences.\n\n"
         + json.dumps(compact_items, ensure_ascii=False)
     )
@@ -412,7 +453,7 @@ def main():
     seen_set = set(seen_list)
     print(f"[INFO] Loaded {len(seen_list)} previously seen URLs")
 
-    items = fetch_items(seen_set, max_total=13)
+    items = fetch_items(seen_set, max_total=18)
     print(f"[INFO] Total new items collected: {len(items)}")
     if not items:
         print("[INFO] No new items today; skipping Telegram send.")
@@ -420,21 +461,48 @@ def main():
 
     ai_map = summarize_with_gemini(items, gemini_key) if gemini_key else None
 
-    lines = ["📰 موجز الويب والتقنية اليومي:", ""]
+    enriched = []
     for idx, it in enumerate(items, start=1):
         ai_row = ai_map.get(idx) if ai_map else None
+        raw_score = (ai_row or {}).get("score", 8)
+        try:
+            score = float(raw_score)
+        except (TypeError, ValueError):
+            score = 8.0
+
+        tag = normalize_tag(
+            (ai_row or {}).get("tag", ""),
+            source=it["source"],
+            title=it["title"],
+        )
         title = (ai_row or {}).get("title_ar") or it["title"]
         summary = (ai_row or {}).get("summary_ar") or it["summary"]
 
-        lines.append(f"{idx}. [{it['source']}] {title}")
-        if summary:
-            lines.append(f"   • {summary}")
-        lines.append(f"   {it['link']}")
+        enriched.append(
+            {
+                **it,
+                "title": title,
+                "summary": summary,
+                "score": score,
+                "tag": tag,
+            }
+        )
+
+    qualified = [row for row in enriched if row["score"] > MIN_SCORE_THRESHOLD]
+    if not qualified:
+        qualified = sorted(enriched, key=lambda r: r["score"], reverse=True)[:3]
+        print("[INFO] No items above threshold; keeping top 3 fallback items.")
+
+    lines = ["📰 موجز الويب والتقنية اليومي:", ""]
+    for idx, row in enumerate(qualified, start=1):
+        lines.append(f"{idx}. [{row['source']}] [TAG: {row['tag']}] ({row['score']:.0f}/10) {row['title']}")
+        if row["summary"]:
+            lines.append(f"   • {row['summary']}")
+        lines.append(f"   {row['link']}")
         lines.append("")
 
     send_telegram(token, chat_id, "\n".join(lines).strip())
 
-    # لا نحفظ الروابط إلا بعد نجاح الإرسال لتليجرام
     new_links = [it["link"] for it in items]
     seen_list.extend(new_links)
     save_seen_urls(seen_list)
