@@ -1,0 +1,31 @@
+name: LinkedIn Post Maker
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "رابط الخبر"
+        required: true
+        type: string
+      note:
+        description: "ملاحظة اختيارية"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate-post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate LinkedIn post
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python post_maker.py "${{ inputs.url }}" "${{ inputs.note }}"
