@@ -126,11 +126,33 @@ def list_generate_models(api_key: str):
         raw_name = m.get("name", "")
         short_name = raw_name.replace("models/", "", 1)
         lower = short_name.lower()
-        if any(k in lower for k in ("embedding", "imagen", "veo", "decision", "aqa")):
+        if any(
+            k in lower
+            for k in (
+                "embedding",
+                "imagen",
+                "veo",
+                "decision",
+                "aqa",
+                "image",
+                "tts",
+                "audio",
+            )
+        ):
             continue
         names.append(short_name)
 
-    names.sort(key=lambda n: (0 if "flash" in n.lower() else 1, n))
+    def rank(name: str):
+        low = name.lower()
+        if "3-flash" in low or "3.0-flash" in low:
+            return (0, name)
+        if "flash" in low and "lite" not in low:
+            return (1, name)
+        if "flash" in low:
+            return (2, name)
+        return (3, name)
+
+    names.sort(key=rank)
     return names
 
 
@@ -159,13 +181,10 @@ def summarize_with_gemini(items, api_key: str):
         + json.dumps(compact_items, ensure_ascii=False)
     )
 
-    env_model = os.environ.get("GEMINI_MODEL", "").strip()
     candidates = []
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
     if env_model:
         candidates.append(env_model)
-    for fallback in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
-        if fallback not in candidates:
-            candidates.append(fallback)
 
     try:
         discovered = list_generate_models(api_key)
@@ -175,6 +194,15 @@ def summarize_with_gemini(items, api_key: str):
                 candidates.append(m)
     except Exception as e:
         print(f"[WARN] Could not list Gemini models: {e}")
+
+    for fallback in (
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+    ):
+        if fallback not in candidates:
+            candidates.append(fallback)
 
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -186,31 +214,34 @@ def summarize_with_gemini(items, api_key: str):
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             f"?key={urllib.parse.quote(api_key)}"
         )
-        try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=35) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+        for attempt in range(1, 3):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=40) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
 
-            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL)
-            parsed = json.loads(text)
-            print(f"[INFO] Summarized using Gemini model: {model}")
-            return {
-                row["id"]: row
-                for row in parsed
-                if isinstance(row, dict) and "id" in row
-            }
-        except urllib.error.HTTPError as e:
-            print(f"[WARN] Model {model} failed: HTTP {e.code}")
-            if e.code != 404:
-                break
-        except Exception as e:
-            print(f"[WARN] Model {model} failed: {e}")
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL)
+                parsed = json.loads(text)
+                print(f"[INFO] Summarized using Gemini model: {model}")
+                return {
+                    row["id"]: row
+                    for row in parsed
+                    if isinstance(row, dict) and "id" in row
+                }
+            except urllib.error.HTTPError as e:
+                print(f"[WARN] Model {model} (attempt {attempt}) failed: HTTP {e.code}")
+                if e.code in (400, 401, 403, 404):
+                    break
+                time.sleep(2 * attempt)
+            except Exception as e:
+                print(f"[WARN] Model {model} (attempt {attempt}) failed: {e}")
+                time.sleep(2 * attempt)
 
     print("[WARN] Gemini summarization failed, falling back to raw titles.")
     return None
