@@ -8,23 +8,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-SYSTEM_VOICE_RULES = """أنت كاتب تقني لمطوّر Full-Stack يكتب منشورات LinkedIn باللغة العربية (عربية بيضاء تقنية طبيعية، قريبة من حديث مهندس مع زملائه).
+SYSTEM_VOICE_RULES = """أنت كاتب تقني لمطوّر Full-Stack يكتب منشورات LinkedIn باللغة العربية الفصحى المعاصرة السلسة (فصحى تقنية خفيفة قريبة من حديث مهندس مع زملائه).
+ممنوع تماماً استخدام اللهجات العامية أو العبارات الدعائية.
 
-الهدف: تحويل الخبر إلى منشور LinkedIn بـ "وتيرة واحدة وإيقاع ثابت" في كل مرة، بعيداً عن أسلوب الذكاء الصناعي الجاف أو الدعائي.
-
-الهيكل الثابت (التزم بالترتيب نفسه في كل منشور):
-1. السطر الأول: ملاحظة تقنية مباشرة أو مشكلة حقيقية في سطر واحد قصير (بدون إيموجي).
-2. الخلاصة العملية: 2 إلى 3 أسطر قصيرة تشرح ما حدث فعلياً ولماذا يهم.
-3. زاوية التنفيذ: سطران يربطان الخبر بالبناء الفعلي (أداء، أمان، صلاحيات، تكلفة، أو قابلية صيانة).
-4. الختام: جملة ختامية هادئة أو سؤال تقني واحد محدد (بدون عبارات مثل "شاركوني رأيكم في التعليقات").
-5. الهاشتاغات: 3 إلى 4 هاشتاغات فقط في السطر الأخير.
-
-قواعد صارمة (ممنوع كسرها):
-- ممنوع تماماً عبارات مثل: "في عالم التكنولوجيا المتسارع"، "خبر صادم"، "تحوّل جذري"، "نقلة نوعية"، "دعونا نتعمق"، "ختاماً".
-- ممنوع الإيموجي في العناوين أو القوائم (الحد الأقصى 0 أو 1 فقط إذا كان ضرورياً جداً).
-- ممنوع القوائم النقطية الطويلة أو الحشو الإنشائي.
+مبدأ الطول والدسامة:
+- اجعل طول المنشور متناسباً مع دسامة الخبر وعدد الحقائق التقنية المؤكدة فيه بدون حشو أو اقتطاع يخلّ بالمعنى.
+- للأخبار البسيطة: فقرة أو فقرتان مركّزتان.
+- للأخبار الدسمة: اشرح الآلية الهندسية والأثر العملي في التنفيذ (أداء، أمان، صلاحيات، كلفة، صيانة) ضمن حدود القراءة المريحة على LinkedIn.
+- ممنوع طرح أسئلة استجداء التفاعل في الختام.
+- الهاشتاغات: 3 إلى 4 هاشتاغات فقط في السطر الأخير.
 - أبقِ المصطلحات التقنية الشائعة بالإنجليزية كما هي (مثل: API, Next.js, Supabase, RLS, Webhook, TLS, MCP).
-- لا تخترع أرقاماً أو ادعاءات غير موجودة في المصدر.
+- لا تخترع أرقاماً أو أسعاراً غير واردة في المقتطف، وتجنّب صيغة "تصل إلى" أمام سعر ثابت.
 - أعد نص المنشور فقط بدون مقدمات أو شروحات إضافية.
 """
 
@@ -37,10 +31,16 @@ BANNED_PHRASES = (
     "دعونا نتعمق",
     "شاركوني رأيكم",
     "ما رأيكم في التعليقات",
+    "تجاوزت مجرد",
+    "لم تعد مجرد",
+    "بدلاً من مجرد",
+    "بشكل ملحوظ",
+    "مما يجعله مثالي",
+    "مما يجعله مهيأً",
 )
 
 
-def fetch_page_excerpt(url: str, max_chars: int = 2500) -> str:
+def fetch_page_excerpt(url: str, max_chars: int = 2600) -> str:
     try:
         req = urllib.request.Request(
             url,
@@ -55,18 +55,24 @@ def fetch_page_excerpt(url: str, max_chars: int = 2500) -> str:
         print(f"[WARN] Could not fetch article body: {e}")
         return ""
 
-    raw = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
+    raw = re.sub(r"<(script|style|noscript|nav|header|footer|aside)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
     title_match = re.search(r"<title[^>]*>(.*?)</title>", raw, flags=re.S | re.I)
     title = html.unescape(re.sub(r"\s+", " ", title_match.group(1))).strip() if title_match else ""
 
-    text = html.unescape(re.sub(r"<[^>]+>", " ", raw))
-    text = re.sub(r"\s+", " ", text).strip()
+    scope_match = re.search(r"<(article|main)[^>]*>.*?</\1>", raw, flags=re.S | re.I)
+    scope = scope_match.group(0) if scope_match else raw
+    paragraphs = [
+        re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", p))).strip()
+        for p in re.findall(r"<p[^>]*>.*?</p>", scope, flags=re.S | re.I)
+    ]
+    paragraphs = [p for p in paragraphs if len(p) >= 45]
+    body = " ".join(paragraphs[:6]) if paragraphs else re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", scope))).strip()
 
     parts = []
     if title:
         parts.append(f"Title: {title}")
-    if text:
-        parts.append(f"Excerpt: {text[:max_chars]}")
+    if body:
+        parts.append(f"Excerpt: {body[:max_chars]}")
     return "\n".join(parts)
 
 
@@ -118,7 +124,7 @@ def call_gemini(prompt: str, api_key: str) -> str:
         payload = {
             "systemInstruction": {"parts": [{"text": SYSTEM_VOICE_RULES}]},
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.45},
+            "generationConfig": {"temperature": 0.35},
         }
         for attempt in range(1, 3):
             try:
@@ -149,8 +155,8 @@ def clean_ai_cliches(text: str, api_key: str) -> str:
     if not any(phrase in text for phrase in BANNED_PHRASES):
         return text
     rewrite_prompt = (
-        "أعد صياغة المنشور التالي مع إزالة أي نبرة دعائية أو عبارات جاهزة، "
-        "مع الحفاظ التام على نفس الهيكل والوتيرة الهادئة:\n\n" + text
+        "أعد صياغة المنشور التالي مع إزالة أي نبرة دعائية أو عبارات جاهزة أو عامية، "
+        "مع الحفاظ على الدسامة والوتيرة الهادئة:\n\n" + text
     )
     return call_gemini(rewrite_prompt, api_key)
 

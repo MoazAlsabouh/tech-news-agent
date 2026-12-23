@@ -17,18 +17,23 @@ data = json.loads(payload_arg) if payload_arg.strip().startswith("{") else {
     "slides": [],
 }
 
-html_uri = Path("poster.html").resolve().as_uri()
+html_path = Path(__file__).resolve().parent / "poster.html"
+html_uri = html_path.resolve().as_uri()
+
 slides = [{"slide": "1", "title": data.get("title", ""), "sub": data.get("sub", "")}]
 for s in (data.get("slides") or [])[:1]:
-    slides.append({
-        "slide": "2",
-        "title": s.get("title", data.get("title", "")),
-        "sub": s.get("sub", ""),
-    })
+    s_title = (s.get("title") or "").strip()
+    s_sub = (s.get("sub") or "").strip()
+    if s_title or s_sub:
+        slides.append({
+            "slide": "2",
+            "title": s_title or data.get("title", ""),
+            "sub": s_sub,
+        })
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    page = browser.new_page(viewport={"width": 1440, "height": 1400}, device_scale_factor=1)
+    page = browser.new_page(viewport={"width": 1440, "height": 1420}, device_scale_factor=1)
     page.goto(html_uri, wait_until="domcontentloaded")
     page.wait_for_selector("#poster", timeout=15000)
     page.evaluate("async () => { await document.fonts.ready; }")
@@ -62,7 +67,10 @@ with sync_playwright() as p:
                 setVal('chipsInput', chips);
                 setVal('linkedinInput', linkedin);
                 const poster = document.getElementById('poster');
-                if (poster) poster.style.transform = 'scale(1)';
+                if (poster) {
+                    poster.style.transform = 'scale(1)';
+                    poster.style.transformOrigin = 'top left';
+                }
             }""",
             {
                 "tag": tag,
@@ -74,7 +82,7 @@ with sync_playwright() as p:
                 "linkedin": linkedin,
             },
         )
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(350)
         out_file = out_dir / f"poster_{item['slide']}.png"
         page.locator("#poster").screenshot(path=str(out_file))
         print(f"Saved {out_file}")
