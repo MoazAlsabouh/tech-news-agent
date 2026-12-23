@@ -2,7 +2,7 @@ name: Daily Tech News Agent
 
 on:
   schedule:
-    - cron: "*/15 * * * *" # 06:00 UTC (09:00 بتوقيت دمشق/حلب)
+    - cron: "0 6,18 * * *" # 09:00 و 21:00 بتوقيت دمشق/حلب (06:00 و 18:00 UTC)
   workflow_dispatch:
 
 permissions:
