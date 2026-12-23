@@ -156,8 +156,23 @@
       border-top: 1px solid rgba(148, 163, 184, 0.16);
       gap: 24px;
     }
-    .author-line { font-size: 32px; font-weight: 700; }
-    .author-line span { color: var(--accent); font-weight: 600; margin-inline-start: 12px; direction: ltr; unicode-bidi: isolate; display: inline-block; }
+    .author-line {
+      font-size: 32px;
+      font-weight: 700;
+      display: inline-flex;
+      flex-direction: row-reverse;
+      align-items: baseline;
+      gap: 12px;
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+    .author-line span {
+      color: var(--accent);
+      font-weight: 600;
+      direction: ltr;
+      unicode-bidi: isolate;
+      display: inline-block;
+    }
     .linkedin {
       font-size: 25px;
       color: var(--muted);
@@ -240,7 +255,7 @@
     const renderBidiText = (container, rawText, maxLen) => {
       container.innerHTML = "";
       const fitted = clamp(normalizeArabicDefArticle(rawText), maxLen);
-      const tokenRegex = /([A-Za-z0-9][A-Za-z0-9.$/+-]*(?:\s+[A-Za-z0-9.$/+-]+)*)/g;
+      const tokenRegex = /(\$?\d+(?:\.\d+)?\$?|[A-Za-z0-9][A-Za-z0-9.$/+-]*(?:\s+[A-Za-z0-9.$/+-]+)*)/g;
       let lastIndex = 0;
       for (const match of fitted.matchAll(tokenRegex)) {
         const idx = match.index ?? 0;
@@ -248,11 +263,12 @@
           container.appendChild(document.createTextNode(fitted.slice(lastIndex, idx)));
         }
         const token = match[0];
-        if (/[A-Za-z]/.test(token)) {
-          const span = document.createElement("span");
-          span.className = "ltr-token";
-          span.textContent = token;
-          container.appendChild(span);
+        if (/[A-Za-z$]/.test(token)) {
+          const bdi = document.createElement("bdi");
+          bdi.setAttribute("dir", "ltr");
+          bdi.className = "ltr-token";
+          bdi.textContent = token;
+          container.appendChild(bdi);
         } else {
           container.appendChild(document.createTextNode(token));
         }
@@ -270,6 +286,7 @@
         const el = document.createElement("span");
         el.className = "chip";
         const bdi = document.createElement("bdi");
+        bdi.setAttribute("dir", "ltr");
         bdi.textContent = item;
         el.appendChild(bdi);
         box.appendChild(el);
